@@ -2,6 +2,12 @@
 arquivos/
 mensagens.log
 
+# Build artifacts
+build/
+android/
+dist/
+data/
+
 # Node modules (se houver)
 node_modules/
 

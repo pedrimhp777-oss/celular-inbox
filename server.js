@@ -350,6 +350,18 @@ const server = http.createServer(function (req, res) {
   if (req.method === 'POST' && u.pathname === '/upload') { handleUpload(req, res); return; }
   if (req.method === 'DELETE' && u.pathname === '/api/file') { handleDelete(req, res, u.searchParams.get('name')); return; }
   if (req.method === 'POST' && u.pathname === '/api/clear') { handleClear(req, res); return; }
+  if (u.pathname === '/android' || u.pathname === '/android/') {
+    const apkPath = path.join(__dirname, 'android', 'celularinbox.apk');
+    try {
+      const st = fs.statSync(apkPath);
+      res.writeHead(200, { 'content-type': 'application/vnd.android.package-archive', 'content-length': st.size, 'content-disposition': 'attachment; filename="CelularInbox.apk"' });
+      fs.createReadStream(apkPath).pipe(res);
+    } catch (e) {
+      res.writeHead(404, { 'content-type': 'text/plain' });
+      res.end('APK nao encontrado. Rode: node tools/build-apk.mjs');
+    }
+    return;
+  }
   if (u.pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
   res.end('nao encontrado');
