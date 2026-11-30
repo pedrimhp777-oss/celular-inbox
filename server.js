@@ -101,17 +101,23 @@ function kindFor(name) {
 function safeName(raw) {
   let s = String(raw || 'arquivo');
   try { s = decodeURIComponent(s); } catch (e) { }
-  s = path.basename(s);
-  s = s.replace(/[:*?"<>|]/g, '-');
-  s = s.replace(/\s+/g, ' ').trim();
-  if (!s || s === '.' || s === '..') s = 'arquivo';
-  if (s.length > 120) { const e2 = path.extname(s).slice(0, 10); s = s.slice(0, 110) + e2; }
-  return s;
+  // Allow subfolder paths (YYYY-MM/filename) but sanitize each part
+  const parts = s.split(/[\\/]/).filter(function (p) { return p && p !== '.' && p !== '..'; });
+  const cleaned = parts.map(function (p) {
+    p = p.replace(/[:*?"<>|]/g, '-');
+    p = p.replace(/\s+/g, ' ').trim();
+    if (!p) p = 'arquivo';
+    if (p.length > 120) { const e2 = path.extname(p).slice(0, 10); p = p.slice(0, 110) + e2; }
+    return p;
+  });
+  if (cleaned.length === 0) return 'arquivo';
+  return cleaned.join('/');
 }
 function resolveInDir(raw) {
   const name = safeName(raw);
   const full = path.resolve(DIR, name);
-  if (path.dirname(full) !== path.resolve(DIR)) return null;
+  const rel = path.relative(path.resolve(DIR), full);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
   return { name: name, full: full };
 }
 function fmtSize(n) { if (!n) return '0 B'; if (n < 1024) return n + ' B'; if (n < 1048576) return Math.round(n / 1024) + ' KB'; return (n / 1048576).toFixed(1) + ' MB'; }
@@ -290,7 +296,7 @@ function handleMessageDelete(req, res, id) {
 
 function handleUpload(req, res) {
   const hdr = req.headers['x-filename'] || 'arquivo';
-  let name = safeName(hdr);
+  let name = path.basename(safeName(hdr));
   if (name.indexOf('.') === -1) name = name + extFor(req.headers['content-type']);
   const now = new Date();
   const subfolder = String(now.getFullYear()) + '-' + String(now.getMonth() + 1).padStart(2, '0');
