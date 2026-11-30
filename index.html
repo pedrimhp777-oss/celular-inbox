@@ -330,12 +330,26 @@ fetch('/api/version').then(function(r){return r.json();}).then(function(d){
   if (stored && stored !== d.version) {
     const banner = document.createElement('div');
     banner.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#2f6df6;color:#fff;padding:12px;text-align:center;font-size:14px;z-index:100;cursor:pointer;';
-    banner.textContent = 'Nova versao ' + d.version + ' disponivel! Toque para baixar.';
-    banner.onclick = function() { window.location.href = '/android'; };
+    banner.textContent = 'Nova versao ' + d.version + ' disponivel! Toque para atualizar.';
+    banner.onclick = function() {
+      // Se estiver no app nativo, usa o DownloadManager
+      if (window.CelularInbox && window.CelularInbox.atualizar) {
+        window.CelularInbox.atualizar(window.location.origin + '/android');
+        banner.textContent = 'Baixando atualizacao...';
+      } else {
+        // No navegador, abre a pagina de download
+        window.location.href = '/android';
+      }
+    };
     document.body.prepend(banner);
   }
   localStorage.setItem('inbox_version', d.version);
 }).catch(function(){});
+
+// Ponte para avisos do app nativo
+window.celularInboxAviso = function(msg) {
+  show(msg);
+};
 
 // busca
 var searchInput = document.getElementById('search');

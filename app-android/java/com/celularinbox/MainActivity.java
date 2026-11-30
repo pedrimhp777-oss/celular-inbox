@@ -1,15 +1,27 @@
 package com.celularinbox;
 
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -18,9 +30,12 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import org.json.JSONObject;
+
 /**
  * App Celular Inbox - WebView wrapper para o servidor local.
- * Abre a pagina do celular-inbox no navegador interno.
+ * Abre a pagina do celular-inbox em tela cheia.
+ * Suporta auto-update: baixa APK do PC e abre o instalador.
  */
 public class MainActivity extends Activity {
 
@@ -32,6 +47,12 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout painel;
     private EditText inputUrl;
+
+    // Auto-update
+    private DownloadManager downloads;
+    private long baixando = -1;
+    private BroadcastReceiver fimDownload;
+    private final Handler ui = new Handler(Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle estado) {
@@ -52,10 +73,30 @@ public class MainActivity extends Activity {
         cfg.setLoadWithOverviewMode(false);
         cfg.setUseWideViewPort(true);
 
+        web.addJavascriptInterface(new Ponte(), "CelularInbox");
+
+        // Download manager para auto-update
+        downloads = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        fimDownload = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                if (!DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(i.getAction())) return;
+                long id = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (id != baixando) return;
+                baixando = -1;
+                android.net.Uri apk = null;
+                try { apk = downloads.getUriForDownloadedFile(id); } catch (Exception e) {}
+                if (apk == null) { avisarJs("Nao consegui baixar. Tente de novo."); return; }
+                instalar(apk);
+            }
+        };
+        IntentFilter filtro = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(fimDownload, filtro, Context.RECEIVER_EXPORTED);
+        else registerReceiver(fimDownload, filtro);
+
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onReceivedError(WebView v, int errorCode, String description, String url) {
-                // Se nao conseguir conectar, mostra a tela de configuracao
                 mostrarConfig("Nao consegui conectar. Verifique o IP e se o servidor esta rodando.");
             }
         });
@@ -64,7 +105,6 @@ public class MainActivity extends Activity {
         android.widget.FrameLayout raiz = new android.widget.FrameLayout(this);
         raiz.setBackgroundColor(0xFF0B0D12);
 
-        // Painel de configuracao (inicial)
         painel = new LinearLayout(this);
         painel.setOrientation(LinearLayout.VERTICAL);
         painel.setPadding(dp(24), dp(40), dp(24), dp(24));
@@ -134,7 +174,6 @@ public class MainActivity extends Activity {
         raiz.addView(web, new android.widget.FrameLayout.LayoutParams(
                 android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Se ja tem URL salva, conecta direto
         String urlSalva = prefs.getString(KEY_URL, "");
         if (!urlSalva.isEmpty()) {
             painel.setVisibility(View.GONE);
@@ -175,6 +214,105 @@ public class MainActivity extends Activity {
         return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    // ---- Auto-update: baixa APK do PC e abre o instalador ----
+    private void baixarAtualizacao(String url) {
+        if (downloads == null) { avisarJs("Sem gerenciador de download neste aparelho"); return; }
+        if (baixando != -1) { avisarJs("Ja estou baixando..."); return; }
+        try {
+            DownloadManager.Request pedido = new DownloadManager.Request(android.net.Uri.parse(url));
+            pedido.setTitle("Celular Inbox - Atualizacao");
+            pedido.setDescription("Baixando a versao nova");
+            pedido.setMimeType("application/vnd.android.package-archive");
+            pedido.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
+            java.io.File pasta = getExternalFilesDir(null);
+            if (pasta != null && pasta.isDirectory()) {
+                java.io.File[] velhos = pasta.listFiles();
+                if (velhos != null) for (java.io.File f : velhos) {
+                    if (f.getName().startsWith("CelularInbox-atualizacao")) f.delete();
+                }
+            }
+            pedido.setDestinationInExternalFilesDir(this, null,
+                    "CelularInbox-atualizacao-" + System.currentTimeMillis() + ".apk");
+            baixando = downloads.enqueue(pedido);
+            avisarJs("Baixando a atualizacao...");
+            acompanhar();
+        } catch (Exception e) {
+            baixando = -1;
+            avisarJs("Nao consegui baixar: " + e.getMessage());
+        }
+    }
+
+    private void acompanhar() {
+        final long id = baixando;
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (baixando != id) return;
+                android.database.Cursor c = null;
+                try {
+                    c = downloads.query(new DownloadManager.Query().setFilterById(id));
+                    if (c != null && c.moveToFirst()) {
+                        int total = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                        int feito = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                        int pct = total > 0 ? (int) (feito * 100L / total) : -1;
+                        String txt = pct >= 0 ? "Baixando... " + pct + "%" : "Baixando...";
+                        avisarJs(txt);
+                    }
+                } catch (Exception e) {
+                } finally {
+                    if (c != null) c.close();
+                }
+                ui.postDelayed(this, 400);
+            }
+        }, 400);
+    }
+
+    private void instalar(android.net.Uri apk) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            avisarJs("Libere a instalacao para o Celular Inbox e toque em atualizar de novo");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                avisarJs("Abra as permissoes do app e libere a instalacao");
+            }
+            return;
+        }
+        avisarJs("Confirme a instalacao na tela do Android");
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(apk, "application/vnd.android.package-archive");
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { startActivity(i); }
+        catch (Exception e) { avisarJs("Nao consegui abrir o instalador: " + e.getMessage()); }
+    }
+
+    private void avisarJs(final String txt) {
+        if (web == null) return;
+        final String js = "window.celularInboxAviso && window.celularInboxAviso(" + org.json.JSONObject.quote(txt) + ")";
+        ui.post(new Runnable() {
+            @Override
+            public void run() { try { web.evaluateJavascript(js, null); } catch (Exception e) {} }
+        });
+    }
+
+    private class Ponte {
+        @JavascriptInterface
+        public void atualizar(final String url) {
+            if (url == null || !url.startsWith("http")) return;
+            ui.post(new Runnable() {
+                @Override
+                public void run() { baixarAtualizacao(url); }
+            });
+        }
+
+        @JavascriptInterface
+        public String versao() {
+            try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+            catch (Exception e) { return "?"; }
+        }
+    }
+
     @Override
     public void onBackPressed() {
         if (web.getVisibility() == View.VISIBLE && web.canGoBack()) {
@@ -182,5 +320,27 @@ public class MainActivity extends Activity {
         } else {
             super.onBackPressed();
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (web != null) web.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        try { if (fimDownload != null) unregisterReceiver(fimDownload); } catch (Exception e) {}
+        if (web != null) {
+            web.loadUrl("about:blank");
+            web.destroy();
+        }
+        super.onDestroy();
     }
 }
