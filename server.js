@@ -483,11 +483,20 @@ const server = http.createServer(function (req, res) {
     res.end(SW);
     return;
   }
-  if (req.method === 'GET' && (u.pathname === '/icon-192.png' || u.pathname === '/icon-512.png')) {
-    const iconPath = path.join(__dirname, 'icone.ico');
+  if (req.method === 'GET' && u.pathname === '/icon-192.png') {
+    const iconPath = path.join(__dirname, 'icon-192.png');
     try {
       const data = fs.readFileSync(iconPath);
-      res.writeHead(200, { 'content-type': 'image/x-icon' });
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(data);
+    } catch (e) { res.writeHead(404); res.end(); }
+    return;
+  }
+  if (req.method === 'GET' && u.pathname === '/icon-512.png') {
+    const iconPath = path.join(__dirname, 'icon-512.png');
+    try {
+      const data = fs.readFileSync(iconPath);
+      res.writeHead(200, { 'content-type': 'image/png' });
       res.end(data);
     } catch (e) { res.writeHead(404); res.end(); }
     return;
