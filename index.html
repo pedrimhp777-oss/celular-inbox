@@ -86,6 +86,7 @@ a.dl { color: #7fa8ff; font-size: 13px; text-align: center; text-decoration: non
 </div>
 <div class="card">
 <div class="head"><b>Arquivos</b><span id="cnt"></span></div>
+<input id="search" type="search" placeholder="Buscar arquivo..." style="width:100%;padding:8px 10px;margin-bottom:8px;background:#0f1420;border:1px solid #2a3346;border-radius:8px;color:#e8ecf4;font-size:14px;">
 <ul id="list"></ul>
 <button class="mini danger" id="clear" style="width:100%;padding:11px;margin-top:12px;display:none">Apagar todos os arquivos</button>
 </div>
@@ -160,7 +161,9 @@ function makeMsg(m) {
 
 function load(force) {
   if (!force && (inflight > 0 || ov.classList.contains('on') || document.hidden)) return;
-  fetch('/api/recent').then(function (r) { return r.json(); }).then(function (d) {
+  const q = (document.getElementById('search') || {}).value || '';
+  const url = '/api/recent' + (q ? '?search=' + encodeURIComponent(q) : '');
+  fetch(url).then(function (r) { return r.json(); }).then(function (d) {
     const arr = d.files || [];
     const ns = arr.map(function (f) { return f.name + f.size; }).join('|');
     cnt.textContent = arr.length ? arr.length + ' - ' + fmt(d.total) : 'nada ainda';
@@ -320,7 +323,42 @@ document.addEventListener('paste', function (e) {
 
 load(true);
 loadMsgs(true);
-setInterval(function () { load(false); loadMsgs(false); }, 6000);
+
+// auto-update check
+fetch('/api/version').then(function(r){return r.json();}).then(function(d){
+  const stored = localStorage.getItem('inbox_version');
+  if (stored && stored !== d.version) {
+    const banner = document.createElement('div');
+    banner.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#2f6df6;color:#fff;padding:12px;text-align:center;font-size:14px;z-index:100;cursor:pointer;';
+    banner.textContent = 'Nova versao ' + d.version + ' disponivel! Toque para baixar.';
+    banner.onclick = function() { window.location.href = '/android'; };
+    document.body.prepend(banner);
+  }
+  localStorage.setItem('inbox_version', d.version);
+}).catch(function(){});
+
+// busca
+var searchInput = document.getElementById('search');
+if (searchInput) {
+  let searchTimer = null;
+  searchInput.addEventListener('input', function() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(function() { load(true); }, 300);
+  });
+}
+
+// SSE: updates em tempo real (substitui polling 6s)
+(function() {
+  var es = new EventSource('/api/events');
+  es.addEventListener('file', function(e) { load(true); show('arquivo recebido'); });
+  es.addEventListener('delete', function(e) { load(true); });
+  es.addEventListener('clear', function(e) { load(true); show('pasta limpa'); });
+  es.addEventListener('message', function(e) { loadMsgs(true); show('novo recado'); });
+  es.onerror = function() {
+    // fallback: polling se SSE cair
+    setInterval(function () { load(false); loadMsgs(false); }, 10000);
+  };
+})();
 
 // PWA: registrar service worker
 if ('serviceWorker' in navigator) {

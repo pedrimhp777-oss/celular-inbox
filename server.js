@@ -10,8 +10,9 @@ const MSGFILE = path.join(__dirname, 'mensagens.log');
 const CONFIGFILE = path.join(__dirname, 'config.json');
 fs.mkdirSync(DIR, { recursive: true });
 const MAX_TOTAL = 300 * 1024 * 1024;
-const MAX_FILE = 50 * 1024 * 1024; // 50 MB por arquivo
+const MAX_FILE = 50 * 1024 * 1024;
 const PIN = (function () { try { return JSON.parse(fs.readFileSync(CONFIGFILE, 'utf8')).pin || ''; } catch (e) { return ''; } })();
+const PKG = (function () { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')); } catch (e) { return { version: '1.0.0' }; } })();
 
 const PROJECTS = path.join(os.homedir(), '.deepai-code', 'projects');
 
@@ -125,24 +126,44 @@ function readMessages(limit) {
   return out;
 }
 
-function listFiles() {
-  let names = [];
-  try { names = fs.readdirSync(DIR); } catch (e) { }
-  return names
-    .filter(function (f) { return f.charAt(0) !== '.'; })
-    .map(function (f) {
-      let st = null;
-      try { st = fs.statSync(path.join(DIR, f)); } catch (e) { }
-      if (!st || !st.isFile()) return null;
-      return { name: f, size: st.size, mtime: st.mtimeMs };
-    })
-    .filter(Boolean)
-    .sort(function (a, b) { return b.mtime - a.mtime; });
+// ---- listFiles with date organization + search ----
+function listFiles(searchTerm) {
+  const result = [];
+  function walk(dir, prefix) {
+    let names = [];
+    try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return; }
+    names.forEach(function (entry) {
+      if (entry.name.charAt(0) === '.') return;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, prefix ? prefix + '/' + entry.name : entry.name);
+      } else {
+        let st = null;
+        try { st = fs.statSync(full); } catch (e) { return; }
+        if (!st || !st.isFile()) return;
+        const relName = prefix ? prefix + '/' + entry.name : entry.name;
+        if (searchTerm && relName.toLowerCase().indexOf(searchTerm.toLowerCase()) === -1) return;
+        result.push({ name: relName, size: st.size, mtime: st.mtimeMs, full: full });
+      }
+    });
+  }
+  walk(DIR, '');
+  return result.sort(function (a, b) { return b.mtime - a.mtime; });
+}
+
+// ---- SSE (Server-Sent Events) ----
+const sseClients = new Set();
+function broadcast(event, data) {
+  const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
+  sseClients.forEach(function (res) {
+    try { res.write(msg); } catch (e) { sseClients.delete(res); }
+  });
 }
 
 // ---- handlers ----
 function handleRecent(res, query) {
-  const all = listFiles();
+  const search = query.get('search') || '';
+  const all = listFiles(search);
   const total = all.reduce(function (s, f) { return s + f.size; }, 0);
   const page = parseInt(query.get('page') || '1', 10) || 1;
   const perPage = parseInt(query.get('per_page') || '40', 10) || 40;
@@ -151,7 +172,7 @@ function handleRecent(res, query) {
     return { name: f.name, size: f.size, when: whenText(f.mtime), kind: kindFor(f.name), url: '/file/' + encodeURIComponent(f.name) };
   });
   res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
-  res.end(JSON.stringify({ files: files, count: all.length, total: total, page: page, per_page: perPage, total_pages: Math.ceil(all.length / perPage) }));
+  res.end(JSON.stringify({ files: files, count: all.length, total: total, page: page, per_page: perPage, total_pages: Math.ceil(all.length / perPage), search: search }));
 }
 
 function handleMessages(req, res) {
@@ -170,6 +191,7 @@ function handleMessagePost(req, res) {
     const msg = { id: Date.now(), when: whenText(Date.now()), text: text };
     try { fs.appendFileSync(MSGFILE, JSON.stringify(msg) + '\n'); } catch (e) { }
     console.log('recado: ' + text.slice(0, 80));
+    broadcast('message', msg);
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
     res.end(JSON.stringify({ ok: true, msg: msg }));
   });
@@ -189,8 +211,13 @@ function handleUpload(req, res) {
   const hdr = req.headers['x-filename'] || 'arquivo';
   let name = safeName(hdr);
   if (name.indexOf('.') === -1) name = name + extFor(req.headers['content-type']);
+  // organizacao por data: subpasta YYYY-MM
+  const now = new Date();
+  const subfolder = String(now.getFullYear()) + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  const targetDir = path.join(DIR, subfolder);
+  fs.mkdirSync(targetDir, { recursive: true });
   const final = tsParts() + '__' + name;
-  const tmp = path.join(DIR, '.part-' + Date.now());
+  const tmp = path.join(targetDir, '.part-' + Date.now());
   const ws = fs.createWriteStream(tmp);
   let size = 0;
   let dead = false;
@@ -201,10 +228,12 @@ function handleUpload(req, res) {
   req.pipe(ws);
   ws.on('finish', function () {
     if (dead) return;
-    try { fs.renameSync(tmp, path.join(DIR, final)); } catch (e) { }
+    try { fs.renameSync(tmp, path.join(targetDir, final)); } catch (e) { }
+    const relName = subfolder + '/' + final;
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
-    res.end(JSON.stringify({ ok: true, name: final, size: size }));
-    console.log('recebido: ' + final + ' (' + size + ' bytes)');
+    res.end(JSON.stringify({ ok: true, name: relName, size: size }));
+    console.log('recebido: ' + relName + ' (' + size + ' bytes)');
+    broadcast('file', { name: relName, size: size, when: whenText(Date.now()), kind: kindFor(final) });
   });
   ws.on('error', function () {
     try { fs.unlinkSync(tmp); } catch (e) { }
@@ -220,9 +249,8 @@ function handleFile(req, res, raw) {
   if (!st || !st.isFile()) { res.writeHead(404); res.end('nao achei'); return; }
   const mime = mimeFor(r.name);
   const isText = mime.indexOf('text/') === 0 || mime === 'application/json';
-  const headers = { 'content-type': mime, 'content-length': st.size, 'cache-control': 'no-store' };
+  const headers = { 'content-type': mime, 'content-length': st.size, 'cache-control': 'no-store', 'access-control-allow-origin': '*' };
   if (isText) {
-    // gzip para texto (JSON, HTML, TXT) — economiza banda
     const accept = req.headers['accept-encoding'] || '';
     if (accept.indexOf('gzip') !== -1) {
       headers['content-encoding'] = 'gzip';
@@ -240,22 +268,23 @@ function handleDelete(req, res, raw) {
   if (!r) { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false })); return; }
   let ok = false;
   try { fs.unlinkSync(r.full); ok = true; } catch (e) { ok = false; }
-  if (ok) console.log('apagado: ' + r.name);
+  if (ok) { console.log('apagado: ' + r.name); broadcast('delete', { name: r.name }); }
   res.writeHead(ok ? 200 : 404, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
   res.end(JSON.stringify({ ok: ok, name: r.name }));
 }
 
 function handleClear(req, res) {
   let removed = 0;
-  listFiles().forEach(function (f) {
+  listFiles('').forEach(function (f) {
     try { fs.unlinkSync(path.join(DIR, f.name)); removed++; } catch (e) { }
   });
   console.log('limpou: ' + removed + ' arquivo(s)');
+  broadcast('clear', { removed: removed });
   res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
   res.end(JSON.stringify({ ok: true, removed: removed }));
 }
 
-// ---- PWA manifest ----
+// ---- PWA ----
 const MANIFEST = JSON.stringify({
   name: "Celular Inbox",
   short_name: "Inbox",
@@ -270,18 +299,7 @@ const MANIFEST = JSON.stringify({
   ]
 });
 
-const SW = `
-self.addEventListener('install', function(e) {
-  e.waitUntil(caches.open('inbox-v1').then(function(cache) {
-    return cache.addAll(['/']);
-  }));
-});
-self.addEventListener('fetch', function(e) {
-  e.respondWith(caches.match(e.request).then(function(r) {
-    return r || fetch(e.request);
-  }));
-});
-`;
+const SW = `self.addEventListener('install', function(e) { e.waitUntil(caches.open('inbox-v2').then(function(cache) { return cache.addAll(['/']); })); }); self.addEventListener('fetch', function(e) { e.respondWith(caches.match(e.request).then(function(r) { return r || fetch(e.request); })); });`;
 
 // ---- PIN check ----
 function checkPin(req) {
@@ -293,7 +311,6 @@ function checkPin(req) {
 const server = http.createServer(function (req, res) {
   const u = new URL(req.url, 'http://localhost');
 
-  // CORS preflight
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'access-control-allow-origin': '*',
@@ -304,8 +321,22 @@ const server = http.createServer(function (req, res) {
     return;
   }
 
-  // PIN check (se configurado)
-  if (PIN && !checkPin(req) && u.pathname !== '/manifest.json' && u.pathname !== '/sw.js') {
+  // SSE endpoint
+  if (req.method === 'GET' && u.pathname === '/api/events') {
+    res.writeHead(200, {
+      'content-type': 'text/event-stream',
+      'cache-control': 'no-cache',
+      'connection': 'keep-alive',
+      'access-control-allow-origin': '*'
+    });
+    res.write('event: connected\ndata: {"ok":true}\n\n');
+    sseClients.add(res);
+    req.on('close', function () { sseClients.delete(res); });
+    return;
+  }
+
+  // PIN check
+  if (PIN && !checkPin(req) && u.pathname !== '/manifest.json' && u.pathname !== '/sw.js' && u.pathname !== '/api/version') {
     res.writeHead(401, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: false, error: 'PIN required', pin_required: true }));
     return;
@@ -333,13 +364,17 @@ const server = http.createServer(function (req, res) {
     return;
   }
   if (req.method === 'GET' && (u.pathname === '/icon-192.png' || u.pathname === '/icon-512.png')) {
-    // serve icon from traduzprint (reutiliza o icone existente)
     const iconPath = path.join(__dirname, 'icone.ico');
     try {
       const data = fs.readFileSync(iconPath);
       res.writeHead(200, { 'content-type': 'image/x-icon' });
       res.end(data);
     } catch (e) { res.writeHead(404); res.end(); }
+    return;
+  }
+  if (req.method === 'GET' && u.pathname === '/api/version') {
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
+    res.end(JSON.stringify({ version: PKG.version, name: PKG.name }));
     return;
   }
   if (req.method === 'GET' && u.pathname === '/api/recent') { handleRecent(res, u.searchParams); return; }
@@ -350,7 +385,7 @@ const server = http.createServer(function (req, res) {
   if (req.method === 'POST' && u.pathname === '/upload') { handleUpload(req, res); return; }
   if (req.method === 'DELETE' && u.pathname === '/api/file') { handleDelete(req, res, u.searchParams.get('name')); return; }
   if (req.method === 'POST' && u.pathname === '/api/clear') { handleClear(req, res); return; }
-  if (u.pathname === '/android' || u.pathname === '/android/') {
+  if (req.method === 'GET' && u.pathname === '/android') {
     const apkPath = path.join(__dirname, 'android', 'celularinbox.apk');
     try {
       const st = fs.statSync(apkPath);
@@ -385,4 +420,5 @@ server.listen(PORT, '0.0.0.0', function () {
   console.log('pasta: ' + DIR);
   console.log('PIN: ' + (PIN ? 'configurado' : 'desativado (sem config.json)'));
   console.log('Limite por arquivo: ' + Math.round(MAX_FILE / 1024 / 1024) + ' MB');
+  console.log('Versao: ' + PKG.version);
 });
