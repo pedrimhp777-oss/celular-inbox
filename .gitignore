@@ -8,6 +8,9 @@ android/
 dist/
 data/
 
+# Thumbnails (generated at runtime)
+thumbs/
+
 # Node modules (se houver)
 node_modules/
 
