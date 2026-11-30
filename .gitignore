@@ -1,0 +1,19 @@
+﻿# Arquivos enviados (dados do usuario)
+arquivos/
+mensagens.log
+
+# Node modules (se houver)
+node_modules/
+
+# Logs
+*.log
+run.err.log
+run.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temp
+*.tmp
+*.part

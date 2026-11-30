@@ -1,0 +1,334 @@
+﻿<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.json">
+<title>Mandar pro notebook</title>
+<style>
+:root { color-scheme: dark; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: radial-gradient(120% 80% at 50% -10%, #1b2436 0%, #0b0d12 62%); color: #e8ecf4;
+  padding: 22px 16px 44px; display: flex; flex-direction: column; gap: 14px; }
+h1 { font-size: 20px; margin: 0 0 4px; letter-spacing: -0.02em; }
+p.sub { margin: 0; color: #8b96ab; font-size: 14px; line-height: 1.45; }
+b { color: #cfd7e6; }
+.card { background: #141926; border: 1px solid #222a3a; border-radius: 16px; padding: 14px; }
+.btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%;
+  padding: 16px; border-radius: 14px; border: 0; font-size: 16px; font-weight: 600;
+  background: #2f6df6; color: #fff; cursor: pointer; font-family: inherit; }
+.btn:active { transform: scale(0.99); }
+.btn.ghost { background: #1d2434; color: #cfd7e6; border: 1px solid #2a3346; margin-top: 10px; }
+input[type=file] { display: none; }
+.ta { width: 100%; min-height: 84px; resize: vertical; background: #0f1420; border: 1px solid #2a3346;
+  border-radius: 12px; color: #e8ecf4; padding: 12px; font-family: inherit; font-size: 15px; line-height: 1.45; }
+.ta:focus { outline: none; border-color: #2f6df6; }
+#drop { border: 2px dashed #2c3648; border-radius: 16px; padding: 24px 14px; text-align: center;
+  color: #7f8aa0; font-size: 13px; line-height: 1.5; }
+#drop.hot { border-color: #2f6df6; color: #cfd7e6; background: #101827; }
+ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+li { background: #151b29; border: 1px solid #232c3d; border-radius: 12px; padding: 11px 12px; font-size: 14px; }
+li .row { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
+li .meta { min-width: 0; flex: 1 1 auto; }
+li .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+li .sub2 { color: #7f8aa0; font-size: 12px; margin-top: 3px; }
+.msgtext { white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.4; }
+.acts { display: flex; gap: 6px; flex: 0 0 auto; }
+.mini { background: #202839; border: 1px solid #2c3648; color: #cfd7e6; font-size: 12px;
+  padding: 8px 11px; border-radius: 9px; cursor: pointer; font-family: inherit; }
+.mini:active { transform: scale(0.97); }
+.mini.danger { color: #ff9b9b; border-color: #4a2630; background: #2a1a20; }
+.bar { height: 5px; background: #232c3d; border-radius: 99px; margin-top: 9px; overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0%; background: #2f6df6; transition: width 0.15s linear; }
+.ok { color: #4ade80; }
+.err { color: #f87171; }
+.hint { font-size: 12px; color: #6f7a8f; text-align: center; }
+.head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.head span { font-size: 12px; color: #6f7a8f; }
+.empty { color: #6f7a8f; font-size: 13px; text-align: center; padding: 10px 0; }
+.toast { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px);
+  background: #232c3d; color: #e8ecf4; padding: 11px 18px; border-radius: 99px; font-size: 14px;
+  opacity: 0; pointer-events: none; transition: all 0.2s ease; z-index: 60; max-width: 88vw; }
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+.ov { position: fixed; inset: 0; background: #05070b; z-index: 50; display: none;
+  flex-direction: column; padding: 14px; gap: 12px; }
+.ov.on { display: flex; }
+.ovbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.ovbar span { font-size: 13px; color: #cfd7e6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovimg { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; border-radius: 10px; background: #0b0d12; }
+.ovimg.hide { display: none; }
+a.dl { color: #7fa8ff; font-size: 13px; text-align: center; text-decoration: none; padding: 8px; }
+</style>
+</head>
+<body>
+<div>
+<h1>Mandar pro notebook</h1>
+<p class="sub">Recado, print, foto ou arquivo. Tudo cai na pasta <b>celular-inbox</b> no notebook.</p>
+</div>
+<div class="card">
+<textarea class="ta" id="msg" placeholder="Escreve um recado pro notebook..."></textarea>
+<button class="btn" id="sendmsg" style="margin-top:10px">Enviar recado</button>
+</div>
+<div class="card">
+<label class="btn" for="pick">Escolher arquivos</label>
+<input id="pick" type="file" multiple>
+<label class="btn ghost" for="cam">Tirar foto agora</label>
+<input id="cam" type="file" accept="image/*" capture="environment">
+</div>
+<div id="drop">Ou arrasta arquivos aqui.<br>No notebook tambem funciona colar print com Ctrl+V.</div>
+<div class="card">
+<div class="head"><b>Recados</b><span id="mcnt"></span></div>
+<ul id="mlist"></ul>
+</div>
+<div class="card">
+<div class="head"><b>Arquivos</b><span id="cnt"></span></div>
+<ul id="list"></ul>
+<button class="mini danger" id="clear" style="width:100%;padding:11px;margin-top:12px;display:none">Apagar todos os arquivos</button>
+</div>
+<p class="hint">Toca em <b>ver</b> pra abrir a imagem. As listas atualizam sozinhas.</p>
+<div class="toast" id="toast"></div>
+<div class="ov" id="ov">
+<div class="ovbar"><span id="ovname"></span><button class="mini" id="ovclose">fechar</button></div>
+<img class="ovimg" id="ovimg" alt="">
+<a class="dl" id="ovdl" target="_blank" rel="noopener">abrir em nova aba</a>
+</div>
+<script>
+const list = document.getElementById('list');
+const mlist = document.getElementById('mlist');
+const drop = document.getElementById('drop');
+const cnt = document.getElementById('cnt');
+const mcnt = document.getElementById('mcnt');
+const toast = document.getElementById('toast');
+const ov = document.getElementById('ov');
+const ovimg = document.getElementById('ovimg');
+const ovname = document.getElementById('ovname');
+const ovdl = document.getElementById('ovdl');
+const clearBtn = document.getElementById('clear');
+const ta = document.getElementById('msg');
+let sig = '';
+let msig = '';
+let inflight = 0;
+let tId = null;
+
+function fmt(n) { if (!n) return '0 B'; if (n < 1024) return n + ' B'; if (n < 1048576) return Math.round(n / 1024) + ' KB'; return (n / 1048576).toFixed(1) + ' MB'; }
+
+function show(msg) {
+  toast.textContent = msg;
+  toast.classList.add('on');
+  clearTimeout(tId);
+  tId = setTimeout(function () { toast.classList.remove('on'); }, 2200);
+}
+
+function makeRow(f) {
+  const li = document.createElement('li');
+  li.setAttribute('data-name', f.name);
+  li.setAttribute('data-url', f.url);
+  li.setAttribute('data-kind', f.kind);
+  const row = document.createElement('div'); row.className = 'row';
+  const meta = document.createElement('div'); meta.className = 'meta';
+  const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = f.name; nm.title = f.name;
+  const sub = document.createElement('div'); sub.className = 'sub2'; sub.textContent = fmt(f.size) + ' - ' + f.when;
+  meta.appendChild(nm); meta.appendChild(sub);
+  const acts = document.createElement('div'); acts.className = 'acts';
+  const bv = document.createElement('button'); bv.className = 'mini'; bv.setAttribute('data-act', 'ver'); bv.textContent = 'ver';
+  const bd = document.createElement('button'); bd.className = 'mini danger'; bd.setAttribute('data-act', 'del'); bd.textContent = 'apagar';
+  acts.appendChild(bv); acts.appendChild(bd);
+  row.appendChild(meta); row.appendChild(acts);
+  li.appendChild(row);
+  return li;
+}
+
+function makeMsg(m) {
+  const li = document.createElement('li');
+  li.setAttribute('data-id', m.id);
+  const row = document.createElement('div'); row.className = 'row';
+  const meta = document.createElement('div'); meta.className = 'meta';
+  const tx = document.createElement('div'); tx.className = 'msgtext'; tx.textContent = m.text;
+  const sub = document.createElement('div'); sub.className = 'sub2'; sub.textContent = m.when;
+  meta.appendChild(tx); meta.appendChild(sub);
+  const acts = document.createElement('div'); acts.className = 'acts';
+  const bd = document.createElement('button'); bd.className = 'mini danger'; bd.setAttribute('data-mact', 'del'); bd.textContent = 'x';
+  acts.appendChild(bd);
+  row.appendChild(meta); row.appendChild(acts);
+  li.appendChild(row);
+  return li;
+}
+
+function load(force) {
+  if (!force && (inflight > 0 || ov.classList.contains('on') || document.hidden)) return;
+  fetch('/api/recent').then(function (r) { return r.json(); }).then(function (d) {
+    const arr = d.files || [];
+    const ns = arr.map(function (f) { return f.name + f.size; }).join('|');
+    cnt.textContent = arr.length ? arr.length + ' - ' + fmt(d.total) : 'nada ainda';
+    clearBtn.style.display = arr.length ? 'block' : 'none';
+    if (ns === sig && !force) return;
+    sig = ns;
+    list.textContent = '';
+    if (!arr.length) {
+      const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'Nenhum arquivo ainda.';
+      list.appendChild(e);
+      return;
+    }
+    arr.forEach(function (f) { list.appendChild(makeRow(f)); });
+  }).catch(function () { });
+}
+
+function loadMsgs(force) {
+  fetch('/api/messages').then(function (r) { return r.json(); }).then(function (d) {
+    const arr = d.messages || [];
+    const ns = arr.map(function (m) { return m.id; }).join('|');
+    mcnt.textContent = arr.length ? arr.length + ' recado(s)' : 'nenhum';
+    if (ns === msig && !force) return;
+    msig = ns;
+    mlist.textContent = '';
+    if (!arr.length) {
+      const e = document.createElement('div'); e.className = 'empty'; e.textContent = 'Nenhum recado ainda.';
+      mlist.appendChild(e);
+      return;
+    }
+    arr.forEach(function (m) { mlist.appendChild(makeMsg(m)); });
+  }).catch(function () { });
+}
+
+function sendMsg() {
+  const v = ta.value.trim();
+  if (!v) { show('escreve alguma coisa primeiro'); return; }
+  fetch('/api/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: v })
+  }).then(function (r) { return r.json(); }).then(function (d) {
+    if (d.ok) { ta.value = ''; show('recado enviado'); loadMsgs(true); }
+    else { show('falhou'); }
+  }).catch(function () { show('falhou'); });
+}
+document.getElementById('sendmsg').addEventListener('click', sendMsg);
+ta.addEventListener('keydown', function (e) {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); sendMsg(); }
+});
+
+mlist.addEventListener('click', function (ev) {
+  const btn = ev.target.closest('button');
+  if (!btn) return;
+  const li = btn.closest('li');
+  if (!li) return;
+  const id = li.getAttribute('data-id');
+  if (!confirm('Apagar este recado?')) return;
+  fetch('/api/messages?id=' + encodeURIComponent(id), { method: 'DELETE' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { show(d.ok ? 'recado apagado' : 'falhou'); loadMsgs(true); })
+    .catch(function () { show('falhou'); });
+});
+
+function send(file) {
+  const li = document.createElement('li');
+  const row = document.createElement('div'); row.className = 'row';
+  const meta = document.createElement('div'); meta.className = 'meta';
+  const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = file.name || 'arquivo';
+  const sub = document.createElement('div'); sub.className = 'sub2'; sub.textContent = '0%';
+  meta.appendChild(nm); meta.appendChild(sub);
+  row.appendChild(meta);
+  const bar = document.createElement('div'); bar.className = 'bar';
+  const fill = document.createElement('i'); bar.appendChild(fill);
+  li.appendChild(row); li.appendChild(bar);
+  list.prepend(li);
+  inflight++;
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/upload');
+  xhr.setRequestHeader('x-filename', encodeURIComponent(file.name || 'arquivo'));
+  xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
+  xhr.upload.onprogress = function (e) {
+    if (!e.lengthComputable) return;
+    const p = Math.round((e.loaded / e.total) * 100);
+    fill.style.width = p + '%';
+    sub.textContent = p + '%';
+  };
+  function done(ok, txt) {
+    inflight--;
+    sub.textContent = txt;
+    sub.className = ok ? 'sub2 ok' : 'sub2 err';
+    fill.style.width = '100%';
+    if (ok) { show('enviado'); setTimeout(function () { load(true); }, 150); }
+  }
+  xhr.onload = function () { if (xhr.status === 200) done(true, 'OK'); else done(false, 'erro ' + xhr.status); };
+  xhr.onerror = function () { done(false, 'falhou'); };
+  xhr.send(file);
+}
+
+function pick(ev) {
+  const fs2 = ev.target.files;
+  for (let i = 0; i < fs2.length; i++) send(fs2[i]);
+  ev.target.value = '';
+}
+document.getElementById('pick').addEventListener('change', pick);
+document.getElementById('cam').addEventListener('change', pick);
+
+list.addEventListener('click', function (ev) {
+  const btn = ev.target.closest('button');
+  if (!btn) return;
+  const li = btn.closest('li');
+  if (!li) return;
+  const name = li.getAttribute('data-name');
+  const act = btn.getAttribute('data-act');
+  if (act === 'del') removeFile(name);
+  if (act === 'ver') openFile(li.getAttribute('data-url'), name, li.getAttribute('data-kind'));
+});
+
+function removeFile(name) {
+  if (!confirm('Apagar ' + name + '?')) return;
+  fetch('/api/file?name=' + encodeURIComponent(name), { method: 'DELETE' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { show(d.ok ? 'apagado' : 'nao achei'); load(true); })
+    .catch(function () { show('falhou'); });
+}
+
+clearBtn.addEventListener('click', function () {
+  if (!confirm('Apagar TODOS os arquivos da pasta?')) return;
+  if (!confirm('Tem certeza? Nao volta atras.')) return;
+  fetch('/api/clear', { method: 'POST' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { show(d.ok ? d.removed + ' apagado(s)' : 'falhou'); load(true); })
+    .catch(function () { show('falhou'); });
+});
+
+function openFile(url, name, kind) {
+  ov.classList.add('on');
+  ovname.textContent = name;
+  ovdl.href = url;
+  if (kind === 'image') { ovimg.src = url; ovimg.classList.remove('hide'); }
+  else { ovimg.removeAttribute('src'); ovimg.classList.add('hide'); }
+}
+document.getElementById('ovclose').addEventListener('click', function () {
+  ov.classList.remove('on');
+  ovimg.removeAttribute('src');
+});
+
+['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('hot'); }); });
+['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('hot'); }); });
+drop.addEventListener('drop', function (e) { e.preventDefault(); const fs2 = e.dataTransfer.files; for (let i = 0; i < fs2.length; i++) send(fs2[i]); });
+document.addEventListener('paste', function (e) {
+  if (!e.clipboardData) return;
+  const items = e.clipboardData.items;
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].kind === 'file') { const f = items[i].getAsFile(); if (f) send(f); }
+  }
+});
+
+load(true);
+loadMsgs(true);
+setInterval(function () { load(false); loadMsgs(false); }, 6000);
+
+// PWA: registrar service worker
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').then(function() {
+    console.log('SW registrado');
+  }).catch(function(e) {
+    console.log('SW falhou:', e);
+  });
+}
+</script>
+</body>
