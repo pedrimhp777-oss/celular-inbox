@@ -347,16 +347,29 @@ if (searchInput) {
   });
 }
 
-// SSE: updates em tempo real (substitui polling 6s)
+// WebSocket: updates em tempo real (substitui SSE + polling)
 (function() {
-  var es = new EventSource('/api/events');
-  es.addEventListener('file', function(e) { load(true); show('arquivo recebido'); });
-  es.addEventListener('delete', function(e) { load(true); });
-  es.addEventListener('clear', function(e) { load(true); show('pasta limpa'); });
-  es.addEventListener('message', function(e) { loadMsgs(true); show('novo recado'); });
-  es.onerror = function() {
-    // fallback: polling se SSE cair
-    setInterval(function () { load(false); loadMsgs(false); }, 10000);
+  var protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  var ws = new WebSocket(protocol + '//' + location.host + '/ws');
+  ws.onmessage = function(e) {
+    try {
+      var msg = JSON.parse(e.data);
+      if (msg.event === 'file') { load(true); show('arquivo recebido'); }
+      else if (msg.event === 'delete') { load(true); }
+      else if (msg.event === 'clear') { load(true); show('pasta limpa'); }
+      else if (msg.event === 'message') { loadMsgs(true); show('novo recado'); }
+    } catch (err) { }
+  };
+  ws.onclose = function() {
+    // fallback: SSE se WebSocket cair
+    var es = new EventSource('/api/events');
+    es.addEventListener('file', function(e) { load(true); show('arquivo recebido'); });
+    es.addEventListener('delete', function(e) { load(true); });
+    es.addEventListener('clear', function(e) { load(true); show('pasta limpa'); });
+    es.addEventListener('message', function(e) { loadMsgs(true); show('novo recado'); });
+    es.onerror = function() {
+      setInterval(function () { load(false); loadMsgs(false); }, 10000);
+    };
   };
 })();
 

@@ -3,12 +3,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+const crypto = require('crypto');
+const { execFileSync } = require('child_process');
 
 const PORT = 8099;
 const DIR = path.join(__dirname, 'arquivos');
+const THUMB_DIR = path.join(__dirname, 'thumbs');
 const MSGFILE = path.join(__dirname, 'mensagens.log');
 const CONFIGFILE = path.join(__dirname, 'config.json');
 fs.mkdirSync(DIR, { recursive: true });
+fs.mkdirSync(THUMB_DIR, { recursive: true });
 const MAX_TOTAL = 300 * 1024 * 1024;
 const MAX_FILE = 50 * 1024 * 1024;
 const PIN = (function () { try { return JSON.parse(fs.readFileSync(CONFIGFILE, 'utf8')).pin || ''; } catch (e) { return ''; } })();
@@ -126,8 +130,13 @@ function readMessages(limit) {
   return out;
 }
 
-// ---- listFiles with date organization + search ----
-function listFiles(searchTerm) {
+// ---- listFiles with date organization + search + type filter ----
+function listFiles(opts) {
+  opts = opts || {};
+  const searchTerm = opts.search || '';
+  const typeFilter = opts.type || '';
+  const dateFrom = opts.dateFrom || '';
+  const dateTo = opts.dateTo || '';
   const result = [];
   function walk(dir, prefix) {
     let names = [];
@@ -143,6 +152,9 @@ function listFiles(searchTerm) {
         if (!st || !st.isFile()) return;
         const relName = prefix ? prefix + '/' + entry.name : entry.name;
         if (searchTerm && relName.toLowerCase().indexOf(searchTerm.toLowerCase()) === -1) return;
+        if (typeFilter && kindFor(relName) !== typeFilter) return;
+        if (dateFrom) { const d = new Date(st.mtimeMs); if (d < new Date(dateFrom)) return; }
+        if (dateTo) { const d = new Date(st.mtimeMs); if (d > new Date(dateTo)) return; }
         result.push({ name: relName, size: st.size, mtime: st.mtimeMs, full: full });
       }
     });
@@ -151,28 +163,97 @@ function listFiles(searchTerm) {
   return result.sort(function (a, b) { return b.mtime - a.mtime; });
 }
 
-// ---- SSE (Server-Sent Events) ----
+// ---- SSE + WebSocket clients ----
 const sseClients = new Set();
+const wsClients = new Set();
+
 function broadcast(event, data) {
   const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
   sseClients.forEach(function (res) {
     try { res.write(msg); } catch (e) { sseClients.delete(res); }
   });
+  // WebSocket broadcast
+  const wsMsg = JSON.stringify({ event: event, data: data });
+  wsClients.forEach(function (ws) {
+    try { wsSend(ws, wsMsg); } catch (e) { wsClients.delete(ws); }
+  });
+}
+
+// ---- WebSocket helpers ----
+function wsAcceptKey(key) {
+  return crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+}
+
+function wsSend(socket, text) {
+  const buf = Buffer.from(text, 'utf8');
+  const len = buf.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(2);
+    header[0] = 0x81;
+    header[1] = len;
+  } else if (len < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x81;
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x81;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  socket.write(Buffer.concat([header, buf]));
+}
+
+function wsParseFrame(buffer) {
+  if (buffer.length < 2) return null;
+  const firstByte = buffer[0];
+  const secondByte = buffer[1];
+  const fin = (firstByte & 0x80) !== 0;
+  const opcode = firstByte & 0x0F;
+  const masked = (secondByte & 0x80) !== 0;
+  let payloadLen = secondByte & 0x7F;
+  let offset = 2;
+  if (payloadLen === 126) {
+    if (buffer.length < 4) return null;
+    payloadLen = buffer.readUInt16BE(2);
+    offset = 4;
+  } else if (payloadLen === 127) {
+    if (buffer.length < 10) return null;
+    payloadLen = Number(buffer.readBigUInt64BE(2));
+    offset = 10;
+  }
+  let maskKey = null;
+  if (masked) {
+    if (buffer.length < offset + 4) return null;
+    maskKey = buffer.slice(offset, offset + 4);
+    offset += 4;
+  }
+  if (buffer.length < offset + payloadLen) return null;
+  const payload = Buffer.from(buffer.slice(offset, offset + payloadLen));
+  if (masked && maskKey) {
+    for (let i = 0; i < payload.length; i++) payload[i] ^= maskKey[i % 4];
+  }
+  return { opcode: opcode, payload: payload, totalLength: offset + payloadLen, fin: fin };
 }
 
 // ---- handlers ----
 function handleRecent(res, query) {
   const search = query.get('search') || '';
-  const all = listFiles(search);
+  const type = query.get('type') || '';
+  const dateFrom = query.get('date_from') || '';
+  const dateTo = query.get('date_to') || '';
+  const all = listFiles({ search: search, type: type, dateFrom: dateFrom, dateTo: dateTo });
   const total = all.reduce(function (s, f) { return s + f.size; }, 0);
   const page = parseInt(query.get('page') || '1', 10) || 1;
   const perPage = parseInt(query.get('per_page') || '40', 10) || 40;
   const start = (page - 1) * perPage;
   const files = all.slice(start, start + perPage).map(function (f) {
-    return { name: f.name, size: f.size, when: whenText(f.mtime), kind: kindFor(f.name), url: '/file/' + encodeURIComponent(f.name) };
+    return { name: f.name, size: f.size, when: whenText(f.mtime), kind: kindFor(f.name), url: '/file/' + encodeURIComponent(f.name), thumb: '/thumb/' + encodeURIComponent(f.name) };
   });
   res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
-  res.end(JSON.stringify({ files: files, count: all.length, total: total, page: page, per_page: perPage, total_pages: Math.ceil(all.length / perPage), search: search }));
+  res.end(JSON.stringify({ files: files, count: all.length, total: total, page: page, per_page: perPage, total_pages: Math.ceil(all.length / perPage), search: search, type: type }));
 }
 
 function handleMessages(req, res) {
@@ -211,7 +292,6 @@ function handleUpload(req, res) {
   const hdr = req.headers['x-filename'] || 'arquivo';
   let name = safeName(hdr);
   if (name.indexOf('.') === -1) name = name + extFor(req.headers['content-type']);
-  // organizacao por data: subpasta YYYY-MM
   const now = new Date();
   const subfolder = String(now.getFullYear()) + '-' + String(now.getMonth() + 1).padStart(2, '0');
   const targetDir = path.join(DIR, subfolder);
@@ -230,6 +310,10 @@ function handleUpload(req, res) {
     if (dead) return;
     try { fs.renameSync(tmp, path.join(targetDir, final)); } catch (e) { }
     const relName = subfolder + '/' + final;
+    // generate thumbnail for images
+    if (kindFor(final) === 'image') {
+      generateThumb(path.join(targetDir, final), path.join(THUMB_DIR, relName.replace(/\//g, '_')));
+    }
     res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
     res.end(JSON.stringify({ ok: true, name: relName, size: size }));
     console.log('recebido: ' + relName + ' (' + size + ' bytes)');
@@ -239,6 +323,14 @@ function handleUpload(req, res) {
     try { fs.unlinkSync(tmp); } catch (e) { }
     if (!res.headersSent) { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false })); }
   });
+}
+
+function generateThumb(src, dest) {
+  try {
+    const dir = path.dirname(dest);
+    fs.mkdirSync(dir, { recursive: true });
+    execFileSync('ffmpeg', ['-i', src, '-vf', 'scale=200:-1', '-q:v', '5', '-y', dest], { stdio: 'ignore', timeout: 10000 });
+  } catch (e) { /* thumbnail generation failed, not critical */ }
 }
 
 function handleFile(req, res, raw) {
@@ -263,11 +355,32 @@ function handleFile(req, res, raw) {
   fs.createReadStream(r.full).pipe(res);
 }
 
+function handleThumb(req, res, raw) {
+  const r = resolveInDir(raw);
+  if (!r) { res.writeHead(400); res.end('nome invalido'); return; }
+  const thumbName = r.name.replace(/\//g, '_');
+  const thumbPath = path.join(THUMB_DIR, thumbName);
+  // generate if not exists
+  if (!fs.existsSync(thumbPath) && kindFor(r.name) === 'image') {
+    generateThumb(r.full, thumbPath);
+  }
+  if (fs.existsSync(thumbPath)) {
+    const st = fs.statSync(thumbPath);
+    res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': st.size, 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*' });
+    fs.createReadStream(thumbPath).pipe(res);
+  } else {
+    // fallback: serve original
+    handleFile(req, res, raw);
+  }
+}
+
 function handleDelete(req, res, raw) {
   const r = resolveInDir(raw);
   if (!r) { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false })); return; }
   let ok = false;
   try { fs.unlinkSync(r.full); ok = true; } catch (e) { ok = false; }
+  // also delete thumbnail
+  try { fs.unlinkSync(path.join(THUMB_DIR, r.name.replace(/\//g, '_'))); } catch (e) { }
   if (ok) { console.log('apagado: ' + r.name); broadcast('delete', { name: r.name }); }
   res.writeHead(ok ? 200 : 404, { 'content-type': 'application/json', 'access-control-allow-origin': '*' });
   res.end(JSON.stringify({ ok: ok, name: r.name }));
@@ -277,6 +390,7 @@ function handleClear(req, res) {
   let removed = 0;
   listFiles('').forEach(function (f) {
     try { fs.unlinkSync(path.join(DIR, f.name)); removed++; } catch (e) { }
+    try { fs.unlinkSync(path.join(THUMB_DIR, f.name.replace(/\//g, '_'))); } catch (e) { }
   });
   console.log('limpou: ' + removed + ' arquivo(s)');
   broadcast('clear', { removed: removed });
@@ -299,7 +413,7 @@ const MANIFEST = JSON.stringify({
   ]
 });
 
-const SW = `self.addEventListener('install', function(e) { e.waitUntil(caches.open('inbox-v2').then(function(cache) { return cache.addAll(['/']); })); }); self.addEventListener('fetch', function(e) { e.respondWith(caches.match(e.request).then(function(r) { return r || fetch(e.request); })); });`;
+const SW = `self.addEventListener('install', function(e) { e.waitUntil(caches.open('inbox-v3').then(function(cache) { return cache.addAll(['/']); })); }); self.addEventListener('fetch', function(e) { e.respondWith(caches.match(e.request).then(function(r) { return r || fetch(e.request); })); });`;
 
 // ---- PIN check ----
 function checkPin(req) {
@@ -336,7 +450,7 @@ const server = http.createServer(function (req, res) {
   }
 
   // PIN check
-  if (PIN && !checkPin(req) && u.pathname !== '/manifest.json' && u.pathname !== '/sw.js' && u.pathname !== '/api/version') {
+  if (PIN && !checkPin(req) && u.pathname !== '/manifest.json' && u.pathname !== '/sw.js' && u.pathname !== '/api/version' && u.pathname !== '/api/events') {
     res.writeHead(401, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: false, error: 'PIN required', pin_required: true }));
     return;
@@ -382,6 +496,7 @@ const server = http.createServer(function (req, res) {
   if (req.method === 'POST' && u.pathname === '/api/messages') { handleMessagePost(req, res); return; }
   if (req.method === 'DELETE' && u.pathname === '/api/messages') { handleMessageDelete(req, res, u.searchParams.get('id')); return; }
   if (req.method === 'GET' && u.pathname.indexOf('/file/') === 0) { handleFile(req, res, u.pathname.slice(6)); return; }
+  if (req.method === 'GET' && u.pathname.indexOf('/thumb/') === 0) { handleThumb(req, res, u.pathname.slice(7)); return; }
   if (req.method === 'POST' && u.pathname === '/upload') { handleUpload(req, res); return; }
   if (req.method === 'DELETE' && u.pathname === '/api/file') { handleDelete(req, res, u.searchParams.get('name')); return; }
   if (req.method === 'POST' && u.pathname === '/api/clear') { handleClear(req, res); return; }
@@ -400,6 +515,46 @@ const server = http.createServer(function (req, res) {
   if (u.pathname === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
   res.end('nao encontrado');
+});
+
+// ---- WebSocket upgrade handling ----
+server.on('upgrade', function (req, socket, head) {
+  if (req.url !== '/ws') { socket.destroy(); return; }
+  const key = req.headers['sec-websocket-key'];
+  if (!key) { socket.destroy(); return; }
+  const accept = crypto.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write(
+    'HTTP/1.1 101 Switching Protocols\r\n' +
+    'Upgrade: websocket\r\n' +
+    'Connection: Upgrade\r\n' +
+    'Sec-WebSocket-Accept: ' + accept + '\r\n' +
+    '\r\n'
+  );
+  wsClients.add(socket);
+  let buffer = Buffer.alloc(0);
+  socket.on('data', function (data) {
+    buffer = Buffer.concat([buffer, data]);
+    while (true) {
+      const frame = wsParseFrame(buffer);
+      if (!frame) break;
+      buffer = buffer.slice(frame.totalLength);
+      if (frame.opcode === 0x8) { // close
+        socket.end();
+        wsClients.delete(socket);
+        return;
+      }
+      if (frame.opcode === 0x9) { // ping -> pong
+        const pong = Buffer.alloc(2 + frame.payload.length);
+        pong[0] = 0x8A;
+        pong[1] = frame.payload.length;
+        frame.payload.copy(pong, 2);
+        socket.write(pong);
+      }
+      // text frames (0x1) are incoming messages - ignore for now (server is push-only)
+    }
+  });
+  socket.on('close', function () { wsClients.delete(socket); });
+  socket.on('error', function () { wsClients.delete(socket); });
 });
 
 server.on('error', function (e) {
