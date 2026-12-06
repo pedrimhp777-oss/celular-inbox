@@ -22,6 +22,8 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -47,6 +49,10 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout painel;
     private EditText inputUrl;
+
+    // Seletor de arquivos do <input type=file>
+    private static final int PEDIDO_ARQUIVO = 4242;
+    private ValueCallback<Uri[]> arquivoPedido;
 
     // Auto-update
     private DownloadManager downloads;
@@ -98,6 +104,32 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView v, int errorCode, String description, String url) {
                 mostrarConfig("Nao consegui conectar. Verifique o IP e se o servidor esta rodando.");
+            }
+        });
+
+        // Sem isto o WebView nao abre a galeria/arquivos: o botao "Escolher arquivos" nao faz nada.
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> resultado,
+                                             FileChooserParams params) {
+                if (arquivoPedido != null) arquivoPedido.onReceiveValue(null);
+                arquivoPedido = resultado;
+                try {
+                    Intent escolher = new Intent(Intent.ACTION_GET_CONTENT);
+                    escolher.addCategory(Intent.CATEGORY_OPENABLE);
+                    escolher.setType(params.getAcceptTypes() != null && params.getAcceptTypes().length > 0
+                            && params.getAcceptTypes()[0] != null && !params.getAcceptTypes()[0].isEmpty()
+                            ? params.getAcceptTypes()[0] : "*/*");
+                    if (params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) {
+                        escolher.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                    }
+                    startActivityForResult(Intent.createChooser(escolher, "Escolher arquivo"), PEDIDO_ARQUIVO);
+                    return true;
+                } catch (Exception e) {
+                    arquivoPedido = null;
+                    avisarJs("Nao consegui abrir o seletor de arquivos: " + e.getMessage());
+                    return false;
+                }
             }
         });
 
@@ -311,6 +343,28 @@ public class MainActivity extends Activity {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
             catch (Exception e) { return "?"; }
         }
+    }
+
+    @Override
+    protected void onActivityResult(int codigo, int resultado, Intent dados) {
+        if (codigo == PEDIDO_ARQUIVO) {
+            Uri[] urls = null;
+            if (resultado == RESULT_OK && dados != null) {
+                if (dados.getClipData() != null) {
+                    android.content.ClipData itens = dados.getClipData();
+                    urls = new Uri[itens.getItemCount()];
+                    for (int i = 0; i < itens.getItemCount(); i++) urls[i] = itens.getItemAt(i).getUri();
+                } else if (dados.getData() != null) {
+                    urls = new Uri[]{ dados.getData() };
+                }
+            }
+            if (arquivoPedido != null) {
+                arquivoPedido.onReceiveValue(urls);
+                arquivoPedido = null;
+            }
+            return;
+        }
+        super.onActivityResult(codigo, resultado, dados);
     }
 
     @Override
