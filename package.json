@@ -1,9 +1,12 @@
 {
   "name": "celular-inbox",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "App para enviar arquivos e recados do celular para o notebook",
   "main": "server.js",
   "scripts": {
-    "build:apk": "node tools/build-apk.mjs"
-  }
+    "start": "node server.js",
+    "build:apk": "node tools/build-apk.mjs",
+    "build:icon": "node tools/icon.mjs"
+  },
+  "license": "MIT"
 }

@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout painel;
     private EditText inputUrl;
+    private TextView aviso;
 
     // Seletor de arquivos do <input type=file>
     private static final int PEDIDO_ARQUIVO = 4242;
@@ -102,8 +103,14 @@ public class MainActivity extends Activity {
 
         web.setWebViewClient(new WebViewClient() {
             @Override
-            public void onReceivedError(WebView v, int errorCode, String description, String url) {
-                mostrarConfig("Nao consegui conectar. Verifique o IP e se o servidor esta rodando.");
+            public void onReceivedError(WebView v, android.webkit.WebResourceRequest pedido,
+                                        android.webkit.WebResourceError erro) {
+                // so derruba pra tela de config se a propria pagina falhou,
+                // nao quando um icone ou um fetch qualquer deu 404
+                if (pedido != null && pedido.isForMainFrame()) {
+                    mostrarConfig("Nao consegui conectar em " + pedido.getUrl().getHost()
+                            + ". Confira o IP e se o servidor esta rodando no notebook.");
+                }
             }
         });
 
@@ -192,8 +199,7 @@ public class MainActivity extends Activity {
         painel.addView(btnConectar, lpBtn);
 
         TextView dica = new TextView(this);
-        dica.setText("O notebook precisa estar ligado e o servidor rodando.\nUse http://192.168.3.12:8099");
-        dica.setTextColor(0xFF4B5766);
+        dica.setText("O notebook precisa estar ligado e o servidor rodando.\nUse http://192.168.3.12:8099");        dica.setTextColor(0xFF4B5766);
         dica.setTextSize(11);
         dica.setGravity(android.view.Gravity.CENTER);
         android.widget.LinearLayout.LayoutParams lpDica = new android.widget.LinearLayout.LayoutParams(
@@ -222,13 +228,18 @@ public class MainActivity extends Activity {
     private void mostrarConfig(String msg) {
         painel.setVisibility(View.VISIBLE);
         web.setVisibility(View.GONE);
-        if (msg != null) {
-            TextView t = new TextView(this);
-            t.setText(msg);
-            t.setTextColor(0xFFFFB4B4);
-            t.setTextSize(12);
-            painel.addView(t, 1);
+        if (msg == null) return;
+        // um TextView so: antes cada erro empilhava uma linha nova na tela
+        if (aviso == null) {
+            aviso = new TextView(this);
+            aviso.setTextColor(0xFFFFB4B4);
+            aviso.setTextSize(12);
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.topMargin = dp(16);
+            painel.addView(aviso, lp);
         }
+        aviso.setText(msg);
     }
 
     private void telaCheia() {
@@ -255,7 +266,8 @@ public class MainActivity extends Activity {
             pedido.setTitle("Celular Inbox - Atualizacao");
             pedido.setDescription("Baixando a versao nova");
             pedido.setMimeType("application/vnd.android.package-archive");
-            pedido.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
+            // a barra de progresso aparece dentro do proprio app (na pagina), nao no aviso do sistema
+            pedido.setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN);
             java.io.File pasta = getExternalFilesDir(null);
             if (pasta != null && pasta.isDirectory()) {
                 java.io.File[] velhos = pasta.listFiles();

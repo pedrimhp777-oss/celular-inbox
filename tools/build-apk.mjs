@@ -30,6 +30,9 @@ for (const f of [AAPT2, D8, ZIPALIGN, APKSIGNER, ANDROID_JAR, JAVAC, KEYTOOL]) {
   if (!fs.existsSync(f)) throw new Error('faltou ' + f);
 }
 
+// os icones sao gerados por codigo: refaz antes de empacotar
+execFileSync(process.execPath, [path.join(HERE, 'icon.mjs')], { stdio: 'inherit' });
+
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const [maj, min, pat] = pkg.version.split('.').map(Number);
 const VERSION_CODE = maj * 10000 + min * 100 + (pat || 0);

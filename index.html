@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -37,6 +37,8 @@ li .meta { min-width: 0; flex: 1 1 auto; }
 li .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 li .sub2 { color: #7f8aa0; font-size: 12px; margin-top: 3px; }
 .msgtext { white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.4; }
+.msgtext.curto { max-height: 7.2em; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 100%); mask-image: linear-gradient(180deg, #000 55%, transparent 100%); }
+.mais { background: none; border: 0; color: #7fa8ff; font-size: 12px; padding: 4px 0 0; cursor: pointer; font-family: inherit; }
 .acts { display: flex; gap: 6px; flex: 0 0 auto; }
 .mini { background: #202839; border: 1px solid #2c3648; color: #cfd7e6; font-size: 12px;
   padding: 8px 11px; border-radius: 9px; cursor: pointer; font-family: inherit; }
@@ -62,12 +64,27 @@ li .sub2 { color: #7f8aa0; font-size: 12px; margin-top: 3px; }
 .ovimg { flex: 1 1 auto; min-height: 0; width: 100%; object-fit: contain; border-radius: 10px; background: #0b0d12; }
 .ovimg.hide { display: none; }
 a.dl { color: #7fa8ff; font-size: 13px; text-align: center; text-decoration: none; padding: 8px; }
+.topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.topo .dir { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.chipver { background: #1d2434; border: 1px solid #2a3346; color: #8b96ab; font-size: 11px; padding: 6px 10px;
+  border-radius: 99px; cursor: pointer; font-family: inherit; white-space: nowrap; }
+.chipver.novo { background: #1d3a86; border-color: #2f6df6; color: #dce6ff; }
+.pin { position: fixed; inset: 0; background: #05070b; z-index: 90; display: none; flex-direction: column;
+  justify-content: center; align-items: center; gap: 12px; padding: 30px; }
+.pin.on { display: flex; }
+.pin h2 { font-size: 18px; margin: 0; }
+.pin p { margin: 0; color: #8b96ab; font-size: 13px; text-align: center; }
+.pin input { width: 100%; max-width: 260px; text-align: center; letter-spacing: 6px; font-size: 20px;
+  background: #0f1420; border: 1px solid #2a3346; border-radius: 12px; color: #e8ecf4; padding: 12px; font-family: inherit; }
 </style>
 </head>
 <body>
+<div class="topo">
 <div>
 <h1>Mandar pro notebook</h1>
 <p class="sub">Recado, print, foto ou arquivo. Tudo cai na pasta <b>celular-inbox</b> no notebook.</p>
+</div>
+<div class="dir"><button class="chipver" id="chipver">v-</button></div>
 </div>
 <div class="card">
 <textarea class="ta" id="msg" placeholder="Escreve um recado pro notebook..."></textarea>
@@ -92,6 +109,12 @@ a.dl { color: #7fa8ff; font-size: 13px; text-align: center; text-decoration: non
 </div>
 <p class="hint">Toca em <b>ver</b> pra abrir a imagem. As listas atualizam sozinhas.</p>
 <div class="toast" id="toast"></div>
+<div class="pin" id="pintela">
+<h2>PIN do inbox</h2>
+<p>Digita o PIN configurado no <b>config.json</b> do notebook.</p>
+<input id="pininput" type="tel" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="****">
+<button class="btn" id="pinok" style="max-width:260px">Entrar</button>
+</div>
 <div class="ov" id="ov">
 <div class="ovbar"><span id="ovname"></span><button class="mini" id="ovclose">fechar</button></div>
 <img class="ovimg" id="ovimg" alt="">
@@ -151,6 +174,19 @@ function makeMsg(m) {
   const tx = document.createElement('div'); tx.className = 'msgtext'; tx.textContent = m.text;
   const sub = document.createElement('div'); sub.className = 'sub2'; sub.textContent = m.when;
   meta.appendChild(tx); meta.appendChild(sub);
+  // recado gigante vira um bloco recolhido, com "mostrar tudo"
+  if (m.text.length > 500 || m.text.split('\n').length > 8) {
+    tx.classList.add('curto');
+    const mais = document.createElement('button');
+    mais.className = 'mais';
+    mais.textContent = 'mostrar tudo (' + m.text.length + ' caracteres)';
+    mais.addEventListener('click', function () {
+      const aberto = !tx.classList.contains('curto');
+      tx.classList.toggle('curto', aberto);
+      mais.textContent = aberto ? 'mostrar tudo (' + m.text.length + ' caracteres)' : 'recolher';
+    });
+    meta.appendChild(mais);
+  }
   const acts = document.createElement('div'); acts.className = 'acts';
   const bd = document.createElement('button'); bd.className = 'mini danger'; bd.setAttribute('data-mact', 'del'); bd.textContent = 'x';
   acts.appendChild(bd);
@@ -244,6 +280,8 @@ function send(file) {
   xhr.open('POST', '/upload');
   xhr.setRequestHeader('x-filename', encodeURIComponent(file.name || 'arquivo'));
   xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
+  const pinSalvo = localStorage.getItem('inbox_pin');
+  if (pinSalvo) xhr.setRequestHeader('x-pin', pinSalvo);
   xhr.upload.onprogress = function (e) {
     if (!e.lengthComputable) return;
     const p = Math.round((e.loaded / e.total) * 100);
@@ -324,76 +362,164 @@ document.addEventListener('paste', function (e) {
 load(true);
 loadMsgs(true);
 
-// auto-update check
-fetch('/api/version').then(function(r){return r.json();}).then(function(d){
-  const stored = localStorage.getItem('inbox_version');
-  if (stored && stored !== d.version) {
-    const banner = document.createElement('div');
-    banner.style.cssText = 'position:fixed;top:0;left:0;right:0;background:#2f6df6;color:#fff;padding:12px;text-align:center;font-size:14px;z-index:100;cursor:pointer;';
-    banner.textContent = 'Nova versao ' + d.version + ' disponivel! Toque para atualizar.';
-    banner.onclick = function() {
-      // Se estiver no app nativo, usa o DownloadManager
-      if (window.CelularInbox && window.CelularInbox.atualizar) {
-        window.CelularInbox.atualizar(window.location.origin + '/android');
-        banner.textContent = 'Baixando atualizacao...';
-      } else {
-        // No navegador, abre a pagina de download
-        window.location.href = '/android';
-      }
-    };
-    document.body.prepend(banner);
-  }
-  localStorage.setItem('inbox_version', d.version);
-}).catch(function(){});
+// ---- versao instalada x versao do servidor ----
+// A versao "instalada" vem do app Android (window.CelularInbox.versao).
+// No navegador nao existe instalada: mostra so a do servidor.
+const chipver = document.getElementById('chipver');
+let versaoServidor = '';
+let versaoApp = '';
 
-// Ponte para avisos do app nativo
-window.celularInboxAviso = function(msg) {
+function compararVersao(a, b) {
+  // >0 se a for mais nova que b
+  const pa = String(a).split('.').map(Number);
+  const pb = String(b).split('.').map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+
+function pintarChip() {
+  if (!chipver) return;
+  const noApp = !!(window.CelularInbox && window.CelularInbox.versao);
+  if (noApp) versaoApp = window.CelularInbox.versao() || '';
+  if (versaoApp && versaoServidor && compararVersao(versaoServidor, versaoApp) > 0) {
+    chipver.textContent = 'atualizar p/ ' + versaoServidor;
+    chipver.className = 'chipver novo';
+  } else {
+    chipver.textContent = versaoApp ? 'app ' + versaoApp : 'v' + versaoServidor;
+    chipver.className = 'chipver';
+  }
+}
+
+function atualizarApp() {
+  if (!versaoServidor) { show('sem conexao com o notebook'); return; }
+  if (!(window.CelularInbox && window.CelularInbox.atualizar)) {
+    window.location.href = '/android';
+    return;
+  }
+  if (versaoApp && compararVersao(versaoServidor, versaoApp) <= 0) {
+    show('ja esta na versao ' + versaoApp);
+    return;
+  }
+  show('baixando ' + versaoServidor + '...');
+  window.CelularInbox.atualizar(window.location.origin + '/android');
+}
+if (chipver) chipver.addEventListener('click', atualizarApp);
+
+fetch('/api/version').then(function (r) { return r.json(); }).then(function (d) {
+  versaoServidor = d.version || '';
+  pintarChip();
+}).catch(function () { });
+
+// Avisos vindos do app nativo (download, instalacao)
+window.celularInboxAviso = function (msg) {
   show(msg);
+  if (msg && msg.indexOf('instal') === 0) versaoApp = versaoServidor;
+  pintarChip();
 };
+
+// ---- PIN ----
+const pintela = document.getElementById('pintela');
+const pininput = document.getElementById('pininput');
+function pedirPin() {
+  if (pintela) pintela.classList.add('on');
+  if (pininput) { try { pininput.focus(); } catch (e) { } }
+}
+const fetchPuro = window.fetch.bind(window);
+window.fetch = function (url, opts) {
+  opts = opts || {};
+  const pin = localStorage.getItem('inbox_pin') || '';
+  if (pin) {
+    const h = new Headers(opts.headers || {});
+    h.set('x-pin', pin);
+    opts.headers = h;
+  }
+  return fetchPuro(url, opts).then(function (r) {
+    if (r.status === 401) {
+      r.clone().json().then(function (d) { if (d && d.pin_required) pedirPin(); }).catch(function () { });
+    }
+    return r;
+  });
+};
+function entrarPin() {
+  const pin = (pininput.value || '').trim();
+  if (!pin) return;
+  fetchPuro('/api/pin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin: pin }) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d.ok) { localStorage.setItem('inbox_pin', pin); location.reload(); }
+      else { show('PIN errado'); pininput.value = ''; }
+    })
+    .catch(function () { show('falhou'); });
+}
+document.getElementById('pinok').addEventListener('click', entrarPin);
+if (pininput) pininput.addEventListener('keydown', function (e) { if (e.key === 'Enter') entrarPin(); });
 
 // busca
 var searchInput = document.getElementById('search');
 if (searchInput) {
   let searchTimer = null;
-  searchInput.addEventListener('input', function() {
+  searchInput.addEventListener('input', function () {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(function() { load(true); }, 300);
+    searchTimer = setTimeout(function () { load(true); }, 300);
   });
 }
 
-// WebSocket: updates em tempo real (substitui SSE + polling)
-(function() {
-  var protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  var ws = new WebSocket(protocol + '//' + location.host + '/ws');
-  ws.onmessage = function(e) {
+// ---- tempo real: WebSocket primeiro, SSE de reserva, polling por ultimo ----
+(function () {
+  var ws = null;
+  var es = null;
+  var timerPoll = null;
+  var tentativas = 0;
+  var pararPoll = function () { if (timerPoll) { clearInterval(timerPoll); timerPoll = null; } };
+
+  function aoReceber(dados) {
     try {
-      var msg = JSON.parse(e.data);
+      var msg = JSON.parse(dados);
       if (msg.event === 'file') { load(true); show('arquivo recebido'); }
       else if (msg.event === 'delete') { load(true); }
       else if (msg.event === 'clear') { load(true); show('pasta limpa'); }
       else if (msg.event === 'message') { loadMsgs(true); show('novo recado'); }
     } catch (err) { }
-  };
-  ws.onclose = function() {
-    // fallback: SSE se WebSocket cair
-    var es = new EventSource('/api/events');
-    es.addEventListener('file', function(e) { load(true); show('arquivo recebido'); });
-    es.addEventListener('delete', function(e) { load(true); });
-    es.addEventListener('clear', function(e) { load(true); show('pasta limpa'); });
-    es.addEventListener('message', function(e) { loadMsgs(true); show('novo recado'); });
-    es.onerror = function() {
-      setInterval(function () { load(false); loadMsgs(false); }, 10000);
+  }
+
+  function ligarPolling() {
+    if (timerPoll) return;
+    timerPoll = setInterval(function () { load(false); loadMsgs(false); }, 10000);
+  }
+
+  function ligarSse() {
+    try { es = new EventSource('/api/events'); } catch (e) { ligarPolling(); return; }
+    ['file', 'delete', 'clear', 'message'].forEach(function (nome) {
+      es.addEventListener(nome, function (e) { aoReceber(e.data); });
+    });
+    es.onopen = function () { tentativas = 0; pararPoll(); };
+    es.onerror = function () {
+      // EventSource ja tenta reconectar sozinho; aqui so garantimos o polling
+      ligarPolling();
     };
-  };
+  }
+
+  function ligarWs() {
+    var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    try { ws = new WebSocket(proto + '//' + location.host + '/ws'); } catch (e) { ligarSse(); return; }
+    ws.onopen = function () { tentativas = 0; pararPoll(); };
+    ws.onmessage = function (e) { aoReceber(e.data); };
+    ws.onclose = function () {
+      // caiu: tenta de novo com espera crescente, e usa SSE enquanto isso
+      if (!es) ligarSse();
+      tentativas = Math.min(tentativas + 1, 6);
+      setTimeout(ligarWs, Math.min(30000, 1000 * Math.pow(2, tentativas)));
+    };
+    ws.onerror = function () { };
+  }
+  ligarWs();
 })();
 
 // PWA: registrar service worker
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('/sw.js').then(function() {
-    console.log('SW registrado');
-  }).catch(function(e) {
-    console.log('SW falhou:', e);
-  });
+  navigator.serviceWorker.register('/sw.js').catch(function () { });
 }
 </script>
 </body>

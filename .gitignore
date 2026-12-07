@@ -1,4 +1,4 @@
-﻿# Arquivos enviados (dados do usuario)
+# Arquivos enviados (dados do usuario)
 arquivos/
 mensagens.log
 
@@ -16,8 +16,21 @@ node_modules/
 
 # Logs
 *.log
-run.err.log
-run.log
+
+# Config local (PIN do servidor)
+config.json
+
+# Lixo de conversas antigas que ficava solto na raiz
+.issue/
+.dbg/
+.fifo/
+.travado/
+.tela*.png
+.logcat.txt
+*.toml
+.sampler*.sh
+.probe.sh
+BONFIRE_issue6_backup.md
 
 # OS
 .DS_Store

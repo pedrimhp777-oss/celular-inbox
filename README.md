@@ -3,195 +3,189 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-18+-green.svg)](https://nodejs.org)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Android-lightgrey.svg)]()
-[![GitHub Release](https://img.shields.io/github/v/release/pedrimhp777-oss/celular-inbox)](https://github.com/pedrimhp777-oss/celular-inbox/releases)
 
-**Send files, photos, screenshots and text messages from your phone to your PC over local Wi-Fi.** No cloud, no accounts, no WhatsApp/Drive. Everything stays on your machine.
+**Manda arquivo, foto, print e recado do celular pro notebook pela Wi-Fi de casa.** Sem nuvem, sem conta, sem WhatsApp/Drive: tudo fica na sua máquina.
 
-## ✨ Features
+## ✨ O que faz
 
-- 📤 **Upload files** from phone (photos, screenshots, PDFs, any file)
-- 💬 **Send text messages** (notes, reminders, snippets)
-- 📲 **PWA** — install as an app on your phone's home screen
-- 📱 **Native Android app** (APK) — WebView wrapper with auto-update
-- ⚡ **Real-time updates** via Server-Sent Events (SSE)
-- 🔍 **Search** files by name
-- 📄 **Pagination** — handles hundreds of files
-- 🗜️ **Gzip compression** for text responses
-- 🔒 **Optional PIN** authentication
-- 🌐 **CORS** support for separate frontends
-- 📁 **50 MB** max per file, 300 MB total
-- 🖥️ **Auto-update** — app checks for new versions automatically
+- 📤 **Envio de arquivos** do celular (foto, print, PDF, qualquer coisa)
+- 💬 **Recados de texto** (lembrete, trecho de código, anotação)
+- 📲 **PWA**: dá pra instalar na tela inicial pelo Chrome
+- 📱 **App Android nativo** (APK) com atualização de dentro do app
+- ⚡ **Tempo real** por WebSocket (SSE de reserva e polling se os dois caírem)
+- 🔍 **Busca** por nome, filtro por tipo e paginação
+- 🗜️ **Gzip** nas respostas de texto
+- 🔒 **PIN opcional** com tela de entrada no celular
+- 🌐 **CORS** liberado pra frontends separados
+- 📁 **50 MB** por arquivo, **300 MB** no total da pasta
+- 🖼️ **Thumbnails** de imagem gerados com `ffmpeg` (fora da linha do upload)
 
-## 📸 Screenshots
+## 🚀 Começando
 
-> _Screenshots coming soon_
-
-## 🚀 Quick Start
-
-### Prerequisites
-- **Node.js 18+** ([download](https://nodejs.org))
-- PC and phone on the **same Wi-Fi network**
-
-### Install & Run
+Precisa de **Node.js 18+** e o celular na **mesma rede Wi-Fi** do PC.
 
 ```bash
-# Clone the repository
 git clone https://github.com/pedrimhp777-oss/celular-inbox.git
 cd celular-inbox
 
-# Start the server
-node server.js
-# or double-click iniciar.bat
+npm start          # ou: node server.js
+# atalho no Windows: iniciar.bat (parar.bat fecha)
 ```
 
-The server will print your local IP:
+O servidor imprime o endereço:
 ```
 no celular: http://192.168.x.x:8099
 pasta: C:\Users\...\celular-inbox\arquivos
+Versao: 1.2.0
 ```
 
-### Access from your phone
+Aí é só abrir `http://<ip-do-pc>:8099` no navegador do celular.
 
-1. Open your phone's browser.
-2. Go to `http://<your-pc-ip>:8099` (e.g., `http://192.168.3.12:8099`).
-3. Upload files, send messages, view previews.
+### Instalar como PWA
 
-### Install as app (PWA)
+1. Abre a URL no Chrome do celular.
+2. Menu → **"Adicionar à tela inicial"**.
+3. O ícone abre em tela cheia, sem barra do navegador.
 
-1. Open the URL in Chrome/Safari on your phone.
-2. Tap **"Add to Home Screen"** or **"Install app"**.
-3. The "Inbox" icon appears on your home screen — opens in full-screen, no browser bar.
+### Instalar o app Android (APK)
 
-### Install native Android app (APK)
+1. No celular, abre `http://<ip-do-pc>:8099/android`.
+2. Baixa o APK (~134 KB).
+3. Instala (libera "fontes desconhecidas" se o Android pedir).
+4. Depois disso, **atualizar é pelo próprio app**: o botão da versão no canto superior direito mostra `atualizar p/ X.Y.Z` quando o notebook tem versão nova, baixa e abre o instalador.
 
-1. On your phone, open `http://<your-pc-ip>:8099/android`
-2. Download the APK (16 KB).
-3. Tap to install (allow "Unknown sources" if prompted).
-4. Open "Celular Inbox" from your home screen.
+## 📋 Uso
 
-## 📋 Usage
+### Celular → PC
 
-### From phone → PC
-- **Files:** Tap "Escolher arquivos" or "Tirar foto agora", or drag & drop.
-- **Messages:** Type in the text box and tap "Enviar recado" (or Ctrl+Enter).
-- **Paste:** Paste screenshots directly (Ctrl+V on PC).
+- **Arquivos:** "Escolher arquivos", "Tirar foto agora", arrastar ou colar (Ctrl+V no PC).
+- **Recados:** escreve e toca em "Enviar recado" (Ctrl+Enter também manda).
+- Recado grande aparece recolhido na lista, com "mostrar tudo".
 
-### From PC → Phone
-- Files appear in `celular-inbox/arquivos/` with timestamp prefix.
-- Messages are in `celular-inbox/mensagens.log` (one JSON per line).
-- Open `http://localhost:8099` on the PC to view/manage.
+### PC → celular
 
-### Agents / AI integration
+- Arquivos caem em `arquivos/AAAAMM/` com prefixo de data e hora:
+  `arquivos/2026-12/20261207-125847__print.png`
+- Recados ficam em `mensagens.log`, um JSON por linha.
+- `http://localhost:8099` no PC abre a mesma interface pra ver e apagar.
 
-This project includes an `AGENTS.md` block that AI agents (like OpenCode) can read to know where files are:
+### Integração com agentes de IA
 
-```
-Arquivos: C:\Users\pedro\celular-inbox\arquivos
-Recados: C:\Users\pedro\celular-inbox\mensagens.log
-Servidor: http://192.168.3.12:8099
-```
+O servidor injeta um bloco `<!-- celular-inbox -->` no `AGENTS.md` de cada
+projeto em `~/.deepai-code/projects/*` (a cada 5 minutos), dizendo onde estão os
+arquivos e os recados. Falar "olha o que eu mandei pelo celular" já basta.
 
-When you say "look at what I sent from my phone", the agent reads the latest file automatically.
+## 🔧 Configuração
 
-## 🔧 Configuration
+### PIN (opcional)
 
-### PIN (optional)
-Create `config.json` in the project folder:
+Cria `config.json` na raiz:
+
 ```json
 { "pin": "1234" }
 ```
-The phone must send `x-pin: 1234` header with requests. Without the file, PIN is disabled.
 
-### Environment variables
-| Variable | Default | Description |
+Com o arquivo, tudo (menos manifest, sw, ícones, `/api/version` e `/api/events`)
+pede o PIN. No celular aparece a tela **"PIN do inbox"**: digita uma vez e a
+página guarda um cookie por 30 dias. Sem o arquivo, PIN fica desligado.
+
+### Porta
+
+A porta é fixa em `8099` (`PORT` no topo do `server.js`). `parar.bat` mata o que
+estiver ouvindo nela.
+
+## 📡 API
+
+| Rota | Método | O que faz |
 |---|---|---|
-| `PORT` | 8099 | Server port |
+| `/` | GET | Interface web (PWA) |
+| `/manifest.json` | GET | Manifest do PWA |
+| `/sw.js` | GET | Service worker |
+| `/api/version` | GET | Versão do servidor |
+| `/api/recent` | GET | Lista arquivos (`?search=`, `?type=`, `?date_from=`, `?date_to=`, `?page=`, `?per_page=`) |
+| `/api/messages` | GET | Últimos 40 recados |
+| `/api/messages` | POST | Novo recado `{"text":"..."}` |
+| `/api/messages?id=X` | DELETE | Apaga um recado |
+| `/api/events` | GET (SSE) | Tempo real (reserva do WebSocket) |
+| `/ws` | WebSocket | Tempo real (principal) |
+| `/api/pin` | POST | Troca o PIN pelo cookie de sessão |
+| `/file/<nome>` | GET | Baixa o arquivo (gzip quando é texto) |
+| `/thumb/<nome>` | GET | Thumbnail de imagem |
+| `/upload` | POST | Envia arquivo (header `x-filename`, corpo = bytes) |
+| `/api/file?name=X` | DELETE | Apaga um arquivo |
+| `/api/clear` | POST | Apaga todos os arquivos |
+| `/android` | GET | Baixa o APK |
 
-## 📡 API Reference
+## 🏗️ Compilar o APK
 
-| Endpoint | Method | Description |
-|---|---|---|
-| `/` | GET | Web interface (PWA) |
-| `/manifest.json` | GET | PWA manifest |
-| `/sw.js` | GET | Service Worker |
-| `/api/recent` | GET | List files (`?search=`, `?page=`, `?per_page=`) |
-| `/api/messages` | GET | List messages (last 40) |
-| `/api/messages` | POST | Send a message `{"text":"..."}` |
-| `/api/messages?id=X` | DELETE | Delete a message |
-| `/api/events` | GET (SSE) | Real-time updates |
-| `/api/version` | GET | Server version |
-| `/file/<name>` | GET | Download a file (gzip for text) |
-| `/upload` | POST | Upload file (header `x-filename`) |
-| `/api/file?name=X` | DELETE | Delete a file |
-| `/api/clear` | POST | Delete all files |
-| `/android` | GET | Download APK |
-
-## 🏗️ Building the Android APK
-
-Requires: Node.js, JDK 8+, Android SDK build-tools (aapt2, d8, zipalign, apksigner).
+Precisa de Node.js, JDK e Android SDK build-tools (`aapt2`, `d8`, `zipalign`,
+`apksigner`). Os caminhos ficam no topo de `tools/build-apk.mjs`.
 
 ```bash
-# Download SDK build-tools first (if not already)
-# Then build:
-node tools/build-apk.mjs
-
-# APK output:
-#   android/celularinbox.apk
-#   dist/CelularInbox-1.0.0.apk
+npm run build:apk
+npm run build:icon   # só os ícones (também roda dentro do build)
 ```
 
-The APK is a WebView wrapper (~17 KB) that opens the celular-inbox web interface in full-screen.
+Saída:
 
-## 📁 Project Structure
+```
+android/celularinbox.apk                      # servido em /android
+dist/CelularInbox-<versao>.apk                # pra guardar/distribuir
+```
+
+O `versionCode` sai da versão do `package.json` (`maj*10000 + min*100 + pat`) —
+**é ele que o Android usa pra aceitar a atualização**, então sobe a versão antes
+de compilar. A chave de assinatura fica em `data/android.keystore` (ignorada pelo
+Git): sem ela, o APK novo não instala por cima do antigo.
+
+## 📁 Estrutura
 
 ```
 celular-inbox/
-├── .gitignore
-├── LEIA-ME.md          # Documentation (Portuguese)
-├── README.md           # This file
-├── server.js           # Node.js server (port 8099)
-├── index.html          # Web interface (PWA-ready)
-├── iniciar.bat         # Start server
-├── parar.bat           # Stop server
-├── config.json         # (optional) PIN config
+├── server.js              # servidor HTTP + WebSocket (8099)
+├── index.html             # interface (PWA, sem framework)
+├── icon-192.png           # ícone do PWA (gerado)
+├── icon-512.png
+├── iniciar.bat            # sobe o servidor
+├── parar.bat              # mata o que estiver na 8099
 ├── package.json
-├── app-android/        # Android app source (Java)
+├── README.md              # este arquivo
+├── LEIA-ME.md             # guia curto em pt-BR (uso do dia a dia)
+├── app-android/
 │   ├── AndroidManifest.xml
 │   ├── java/com/celularinbox/MainActivity.java
-│   └── res/            # Icons, strings
+│   └── res/               # mipmaps do ícone + strings
 ├── tools/
-│   └── build-apk.mjs   # APK build script
-├── android/            # Compiled APK (served at /android)
-├── dist/               # APK for distribution
-└── arquivos/           # Uploaded files (gitignored)
+│   ├── build-apk.mjs      # compila e assina o APK
+│   ├── icon.mjs           # desenha os ícones (sem imagem de entrada)
+│   ├── png.mjs            # escritor de PNG usado pelo icon.mjs
+│   └── migrar-meses.mjs   # move arquivos antigos da raiz pra AAAAMM/
+├── android/               # APK compilado (ignorado)
+├── dist/                  # APK por versão (ignorado)
+├── build/                 # lixo do build (ignorado)
+├── data/                  # keystore do APK (ignorado)
+├── thumbs/                # thumbnails gerados (ignorado)
+├── arquivos/              # arquivos recebidos, por mês (ignorado)
+└── mensagens.log          # recados, um JSON por linha (ignorado)
 ```
 
-## 🔒 Security
+## 🔒 Segurança
 
-- **No cloud** — files stay on your machine.
-- **Local network only** — server binds to `0.0.0.0:8099`, accessible only on your Wi-Fi.
-- **No accounts** — no login required by default.
-- **Optional PIN** — add `config.json` with a PIN for basic access control.
-- **No telemetry** — nothing is sent to external servers.
+- **Sem nuvem**: nada sai da sua rede.
+- **Rede local**: o servidor escuta em `0.0.0.0:8099`.
+- **Sem conta** por padrão; PIN opcional cobre tudo com cookie de sessão.
+- **Sem telemetria**.
 
-## 📋 Requirements
+## 📋 Requisitos
 
-- **Windows 10/11** (server runs on Windows; Node.js is cross-platform but tested on Windows)
-- **Node.js 18+**
-- **Android 5.0+** (for the native app)
-- Same Wi-Fi network for phone and PC
+- **Windows 10/11** pra rodar o servidor (Node é cross-platform, mas só testei aqui)
+- **Node.js 18+** e `ffmpeg` no PATH pros thumbnails (sem ele, a lista só não mostra a prévia)
+- **Android 5.0+** pro app nativo
 
-## 🤝 Contributing
+## 📄 Licença
 
-Contributions are welcome! Feel free to:
-- Open issues for bugs or feature requests
-- Submit pull requests
-- Share feedback
-
-## 📄 License
-
-MIT License — see [LICENSE](LICENSE) for details.
+MIT — veja [LICENSE](LICENSE).
 
 ---
 
-Made with ❤️ by [pedrimhp777-oss](https://github.com/pedrimhp777-oss)
+Feito por [pedrimhp777-oss](https://github.com/pedrimhp777-oss)
